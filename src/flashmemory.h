@@ -20,12 +20,14 @@ struct Block{
 
 class FlashMemory{
     public:
-        std::optional<int> read(int blockNum, int pageNum); // Return value if read succesfully and if not return nothing
+        std::optional<int> read(int blockNum, int pageNum) const; // Return value if read succesfully and if not return nothing
         bool write(int blockNum, int pageNum, int data); // Return success or failure
         bool erase(int blockNum); // Return success or failure
-        FlashMemory(int numOfBlocks, int pagesInBlock);
+        FlashMemory(int numOfBlocks, int pagesInBlock); //Constructor
     private:
         int blockCount;
         int pagesPerBlock;
         std::vector<Block> blocks;  // Create vector of blocks for flexibilility
+        bool isValidAddress (int blockNum) const;
+        bool isValidAddress(int blockNum, int pageNum) const;
 };
