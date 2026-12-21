@@ -9,6 +9,7 @@ enum class PageState { Free, Valid, Invalid};
 // Create page with data as int, due to simplification
 struct Page{
     PageState state= PageState::Free;
+    int logicalAddress = -1;
     int data= -1;
 };
 
@@ -20,14 +21,18 @@ struct Block{
 
 class FlashMemory{
     public:
-        std::optional<int> read(int blockNum, int pageNum) const; // Return value if read succesfully and if not return nothing
-        bool write(int blockNum, int pageNum, int data); // Return success or failure
-        bool erase(int blockNum); // Return success or failure
         FlashMemory(int numOfBlocks, int pagesInBlock); //Constructor
+        bool erase(int blockNum); // Return success or failure
+        bool write(int blockNum, int pageNum, int data, int logicalAddress); // Return success or failure
+        std::optional<int> read(int blockNum, int pageNum) const; // Return value if read succesfully and if not return nothing
+        bool markInvalid(int blockNum, int pageNum);
+        
     private:
         int blockCount;
         int pagesPerBlock;
         std::vector<Block> blocks;  // Create vector of blocks for flexibilility
         bool isValidAddress (int blockNum) const;
+        int getBlockCount() const;
+        int getPagesPerBlock() const;
         bool isValidAddress(int blockNum, int pageNum) const;
 };

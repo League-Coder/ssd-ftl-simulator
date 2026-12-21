@@ -18,6 +18,14 @@ bool FlashMemory::isValidAddress(int blockNum, int pageNum) const{
     return true;
 }
 
+int FlashMemory::getBlockCount() const{
+    return blockCount;
+}
+
+int FlashMemory::getPagesPerBlock() const{
+    return pagesPerBlock;
+}
+
 bool FlashMemory::erase(int blockNum){
     if (!isValidAddress(blockNum)){return false;} 
     blocks[blockNum].pages.assign(pagesPerBlock,Page{}); // Flash can only erase blocks so clear pages
@@ -25,10 +33,11 @@ bool FlashMemory::erase(int blockNum){
     return true; // Succesful erase
 }
 
-bool FlashMemory::write(int blockNum, int pageNum, int data){
+bool FlashMemory::write(int blockNum, int pageNum, int data, int logicalAddress){
     if (!isValidAddress(blockNum,pageNum)){return false;}
     Page& currentPage=blocks[blockNum].pages[pageNum];
     if (currentPage.state!=PageState::Free){return false;} //Only write if free
+    currentPage.logicalAddress= logicalAddress;
     currentPage.data=data;
     currentPage.state=PageState::Valid;
     return true;
@@ -39,4 +48,12 @@ std::optional<int> FlashMemory::read(int blockNum, int pageNum) const {
     const Page& currentPage=blocks[blockNum].pages[pageNum];
     if(currentPage.state==PageState::Valid){return currentPage.data;}// Valid state is only time read
     return std::nullopt;
+}
+
+bool FlashMemory::markInvalid(int blockNum, int pageNum){
+    if (!isValidAddress(blockNum,pageNum)){return false;}
+    Page& currentPage=blocks[blockNum].pages[pageNum];
+    if(currentPage.state!=PageState::Valid){return false;}
+    currentPage.state=PageState::Invalid;
+    return true;
 }
