@@ -26,13 +26,14 @@ class FlashMemory{
         bool write(int blockNum, int pageNum, int data, int logicalAddress); // Return success or failure
         std::optional<int> read(int blockNum, int pageNum) const; // Return value if read succesfully and if not return nothing
         bool markInvalid(int blockNum, int pageNum);
+        int getBlockCount() const;
+        int getPagesPerBlock() const;
         
     private:
         int blockCount;
         int pagesPerBlock;
         std::vector<Block> blocks;  // Create vector of blocks for flexibilility
         bool isValidAddress (int blockNum) const;
-        int getBlockCount() const;
-        int getPagesPerBlock() const;
         bool isValidAddress(int blockNum, int pageNum) const;
+        
 };

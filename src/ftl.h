@@ -6,8 +6,8 @@
 
 // Physical location in flash
 struct PhysicalAddress{
-    int block;
-    int page;
+    int block= -1;
+    int page= -1;
 };
 
 class Ftl{
@@ -21,6 +21,9 @@ class Ftl{
         int activeBlock;
         int nextPage;
         FlashMemory flash;
+        bool valLogAdd(int logicalAdd) const;
+        bool isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio) const;
+        int getLogicalAmount() const;
         std::optional<PhysicalAddress> freePageHelper();
         std::vector<std::optional<PhysicalAddress>> mappingTable;
 };
