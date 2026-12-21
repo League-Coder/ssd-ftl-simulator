@@ -1,7 +1,10 @@
 #include "flashmemory.h"
+#include <stdexcept>
 
 FlashMemory::FlashMemory(int numOfBlocks, int pagesInBlock):
-    blockCount(numOfBlocks), pagesPerBlock(pagesInBlock), blocks(numOfBlocks){
+    blockCount(numOfBlocks), pagesPerBlock(pagesInBlock){
+        if (numOfBlocks<= 0 || pagesInBlock <=0){throw std::invalid_argument("Invalid Input");}
+        blocks.resize(numOfBlocks); // Resize vector
         for (int i=0; i<blockCount; i++){ // Resize page amount based on amount given
             blocks[i].pages.resize(pagesPerBlock);
         }
