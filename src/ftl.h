@@ -15,6 +15,8 @@ class Ftl{
         Ftl(int numBlocks, int pagesInBlock, double overProvRatio); // Simualte real flash with extar space
         bool write(int logicalAdd, int data);
         std::optional<int> read(int logicalAdd) const;
+        int getLogicalAmount() const;
+
         
     private:
         int numLogical;
@@ -23,7 +25,6 @@ class Ftl{
         FlashMemory flash;
         bool valLogAdd(int logicalAdd) const;
         bool isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio) const;
-        int getLogicalAmount() const;
         std::optional<PhysicalAddress> freePageHelper();
         std::vector<std::optional<PhysicalAddress>> mappingTable;
 };

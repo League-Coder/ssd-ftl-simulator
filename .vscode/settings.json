@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "C:/Users/eniol/Downloads/ssd-ftl-simulator"
+    "cmake.sourceDirectory": "C:/Users/eniol/Downloads/ssd-ftl-simulator",
+    "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools"
 }

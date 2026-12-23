@@ -27,6 +27,7 @@ class FlashMemory{
         std::optional<int> read(int blockNum, int pageNum) const; // Return value if read succesfully and if not return nothing
         bool markInvalid(int blockNum, int pageNum);
         int getBlockCount() const;
+        int getEraseCount(int blockNum) const;
         int getPagesPerBlock() const;
         
     private:

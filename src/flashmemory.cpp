@@ -29,6 +29,11 @@ int FlashMemory::getPagesPerBlock() const{
     return pagesPerBlock;
 }
 
+int FlashMemory::getEraseCount(int blockNum) const{
+    if (!isValidAddress(blockNum)){return false;}
+    return blocks[blockNum].eraseCount;
+}
+
 bool FlashMemory::erase(int blockNum){
     if (!isValidAddress(blockNum)){return false;} 
     blocks[blockNum].pages.assign(pagesPerBlock,Page{}); // Flash can only erase blocks so clear pages
