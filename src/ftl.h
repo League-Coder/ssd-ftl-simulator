@@ -2,6 +2,7 @@
 #include "flashmemory.h"
 #include <vector>
 #include <optional>
+#include <deque>
 
 
 // Physical location in flash
@@ -23,8 +24,10 @@ class Ftl{
         int activeBlock;
         int nextPage;
         FlashMemory flash;
+        std::vector<std::optional<PhysicalAddress>> mappingTable;
+        std::deque<int> freeBlocks;
         bool valLogAdd(int logicalAdd) const;
         bool isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio) const;
         std::optional<PhysicalAddress> freePageHelper();
-        std::vector<std::optional<PhysicalAddress>> mappingTable;
+        std::optional<int> takeFreeBlock(); // For testing diffrent block acces patterns
 };

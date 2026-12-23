@@ -181,3 +181,92 @@ TEST(FlashMemoryTest, EraseMakesInvalidPageWritableAgain) {
     ASSERT_TRUE(flash.erase(2));
     EXPECT_TRUE(flash.write(2, 1, 6, 0));
 }
+
+// ---------- Invalid page counter ----------
+
+TEST(FlashMemoryTest, NewBlockHasZeroInvalidPages) {
+    FlashMemory flash(4, 4);
+    for (int b = 0; b < 4; b++) {
+        EXPECT_EQ(flash.getInvalidCount(b), 0);
+    }
+}
+
+TEST(FlashMemoryTest, MarkInvalidIncrementsCount) {
+    FlashMemory flash(4, 4);
+    for (int p = 0; p < 3; p++) {
+        ASSERT_TRUE(flash.write(1, p, p, 0));
+    }
+    ASSERT_TRUE(flash.markInvalid(1, 0));
+    EXPECT_EQ(flash.getInvalidCount(1), 1);
+    ASSERT_TRUE(flash.markInvalid(1, 2));
+    EXPECT_EQ(flash.getInvalidCount(1), 2);
+}
+
+TEST(FlashMemoryTest, WriteDoesNotChangeInvalidCount) {
+    FlashMemory flash(4, 4);
+    ASSERT_TRUE(flash.write(0, 0, 5, 0));
+    ASSERT_TRUE(flash.write(0, 1, 6, 0));
+    EXPECT_EQ(flash.getInvalidCount(0), 0);
+}
+
+TEST(FlashMemoryTest, FailedMarkInvalidDoesNotChangeCount) {
+    FlashMemory flash(4, 4);
+    EXPECT_FALSE(flash.markInvalid(0, 0));        // Free page
+    EXPECT_EQ(flash.getInvalidCount(0), 0);
+
+    ASSERT_TRUE(flash.write(0, 1, 5, 0));
+    ASSERT_TRUE(flash.markInvalid(0, 1));
+    EXPECT_FALSE(flash.markInvalid(0, 1));        // already Invalid
+    EXPECT_EQ(flash.getInvalidCount(0), 1);
+
+    EXPECT_FALSE(flash.markInvalid(0, 99));       // out of range
+    EXPECT_EQ(flash.getInvalidCount(0), 1);
+}
+
+TEST(FlashMemoryTest, InvalidCountIsPerBlock) {
+    FlashMemory flash(4, 4);
+    ASSERT_TRUE(flash.write(2, 0, 5, 0));
+    ASSERT_TRUE(flash.markInvalid(2, 0));
+    EXPECT_EQ(flash.getInvalidCount(2), 1);
+    EXPECT_EQ(flash.getInvalidCount(1), 0);
+    EXPECT_EQ(flash.getInvalidCount(3), 0);
+}
+
+TEST(FlashMemoryTest, EraseResetsInvalidCount) {
+    FlashMemory flash(4, 4);
+    for (int p = 0; p < 4; p++) {
+        ASSERT_TRUE(flash.write(1, p, p, 0));
+        ASSERT_TRUE(flash.markInvalid(1, p));
+    }
+    ASSERT_EQ(flash.getInvalidCount(1), 4);
+    ASSERT_TRUE(flash.erase(1));
+    EXPECT_EQ(flash.getInvalidCount(1), 0);
+}
+
+TEST(FlashMemoryTest, InvalidCountStaysCorrectAfterReuse) {
+    FlashMemory flash(4, 4);
+    // fill, invalidate two, erase, then refill and invalidate one
+    for (int p = 0; p < 4; p++) ASSERT_TRUE(flash.write(0, p, p, 0));
+    ASSERT_TRUE(flash.markInvalid(0, 0));
+    ASSERT_TRUE(flash.markInvalid(0, 3));
+    ASSERT_TRUE(flash.erase(0));
+    for (int p = 0; p < 4; p++) ASSERT_TRUE(flash.write(0, p, p, 0));
+    ASSERT_TRUE(flash.markInvalid(0, 2));
+    EXPECT_EQ(flash.getInvalidCount(0), 1);
+}
+
+TEST(FlashMemoryTest, InvalidCountMatchesActualPages) {
+    // Counter-vs-reality check: after a mix of operations, the counter
+    // should equal the number of pages that read as written-but-gone.
+    FlashMemory flash(4, 4);
+    for (int p = 0; p < 4; p++) ASSERT_TRUE(flash.write(3, p, p, 0));
+    ASSERT_TRUE(flash.markInvalid(3, 1));
+    ASSERT_TRUE(flash.markInvalid(3, 2));
+
+    int validPages = 0;
+    for (int p = 0; p < 4; p++) {
+        if (flash.read(3, p).has_value()) validPages++;
+    }
+    // block is full, so invalid = pages - valid
+    EXPECT_EQ(flash.getInvalidCount(3), 4 - validPages);
+}

@@ -17,6 +17,7 @@ struct Page{
 struct Block{
     std::vector<Page> pages; // Create vector of pages for flexibilility
     int eraseCount=0;
+    int invalidCount=0;
 };
 
 class FlashMemory{
@@ -27,6 +28,8 @@ class FlashMemory{
         std::optional<int> read(int blockNum, int pageNum) const; // Return value if read succesfully and if not return nothing
         bool markInvalid(int blockNum, int pageNum);
         int getBlockCount() const;
+        int getLogAdd(int blockNum, int pageNum) const;
+        int getInvalidCount(int blockNum) const;
         int getEraseCount(int blockNum) const;
         int getPagesPerBlock() const;
         

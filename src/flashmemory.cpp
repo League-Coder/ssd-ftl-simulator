@@ -34,10 +34,17 @@ int FlashMemory::getEraseCount(int blockNum) const{
     return blocks[blockNum].eraseCount;
 }
 
+int FlashMemory:: getInvalidCount(int blockNum) const{
+    if (!isValidAddress(blockNum)){return false;}
+    return blocks[blockNum].invalidCount;
+}
+
+
 bool FlashMemory::erase(int blockNum){
     if (!isValidAddress(blockNum)){return false;} 
     blocks[blockNum].pages.assign(pagesPerBlock,Page{}); // Flash can only erase blocks so clear pages
     blocks[blockNum].eraseCount++; // Increase erase count to keep track of flash wear
+    blocks[blockNum].invalidCount=0;
     return true; // Succesful erase
 }
 
@@ -63,5 +70,11 @@ bool FlashMemory::markInvalid(int blockNum, int pageNum){
     Page& currentPage=blocks[blockNum].pages[pageNum];
     if(currentPage.state!=PageState::Valid){return false;}
     currentPage.state=PageState::Invalid;
+    blocks[blockNum].invalidCount++;
     return true;
+}
+
+int FlashMemory::getLogAdd(int blockNum, int pageNum) const{
+    if (!isValidAddress(blockNum,pageNum)){return false;}
+    return blocks[blockNum].pages[pageNum].logicalAddress;
 }

@@ -1,6 +1,8 @@
 #include "ftl.h"
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
+#include <algorithm>
 #include <string>
 
 bool Ftl::valLogAdd(int logicalAdd) const{
@@ -27,46 +29,63 @@ Ftl::Ftl(int numBlocks, int pagesInBlock, double overProvRatio)
     numLogical= totalSpace - std::ceil(totalSpace*overProvRatio);
     if(isValidLogical(totalSpace,pagesInBlock,numLogical, overProvRatio)){
         mappingTable.resize(numLogical);
+        freeBlocks.resize(numBlocks-1);
+        std::iota(freeBlocks.begin(),freeBlocks.end(),1);
     }
+}
+std::optional<int> Ftl::takeFreeBlock(){
+    if(freeBlocks.empty()){return std::nullopt;}
+    
+    int current= freeBlocks.front();
+    freeBlocks.pop_front();
+    return current;
 }
 
 std::optional<PhysicalAddress> Ftl::freePageHelper(){
+    PhysicalAddress current= PhysicalAddress{activeBlock,nextPage};
+
     if(nextPage<flash.getPagesPerBlock()){
-        PhysicalAddress current= PhysicalAddress{activeBlock,nextPage};
         nextPage++;
         return current;
     }
+    
+    std::optional<int> freeBlock = takeFreeBlock();
+    if(!freeBlock){return std::nullopt;}
 
-    if(activeBlock+1<flash.getBlockCount()){
-        activeBlock++;
-        nextPage=0;
-        PhysicalAddress current= PhysicalAddress{activeBlock,nextPage};
-        nextPage++;
-        return current;
-    }
+    activeBlock=*freeBlock;
+    nextPage=0;
 
-    return std::nullopt;
+    current={activeBlock,nextPage};
+    nextPage++;
+    return current;
 }
 
 bool Ftl::write(int logicalAdd, int data){
     if (!valLogAdd(logicalAdd)){return false;}
+
     std::optional<PhysicalAddress> add= freePageHelper();
     if(!add){return false;}
+
     if (!mappingTable[logicalAdd]){
         if(!flash.write(add->block,add->page,data,logicalAdd)){return false;}
+
         mappingTable[logicalAdd]= add;
     }
 
     else{
         if(!flash.write(add->block,add->page,data,logicalAdd)){return false;}
+
         flash.markInvalid(mappingTable[logicalAdd]->block, mappingTable[logicalAdd]->page);
         mappingTable[logicalAdd]=add;
     }
+
     return true;
 }
 
 std::optional<int> Ftl::read(int logicalAdd) const{
     if (!valLogAdd(logicalAdd)){return std::nullopt;}
+
     if(!mappingTable[logicalAdd]){return std::nullopt;}
+    
     return flash.read(mappingTable[logicalAdd]->block,mappingTable[logicalAdd]->page);
 }
