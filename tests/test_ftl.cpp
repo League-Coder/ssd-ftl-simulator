@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include <optional>
+#include <random>
+#include <vector>
 #include <stdexcept>
 #include "ftl.h"
 
@@ -113,43 +115,110 @@ TEST(FtlTest, StoresNegativeOneAndZeroAsRealData) {
     EXPECT_EQ(*b, 0);
 }
 
-// ---------- Running out of space (step 2: no garbage collection yet) ----------
-// NOTE: these three describe step-2 behavior. Once garbage collection exists,
-// writes should no longer fail when Free pages run out, so update them then.
+// ---------- Garbage collection (step 3) ----------
+// These replace the four step-2 "running out of space" tests.
 
-TEST(FtlTest, WritesSucceedUntilPhysicalSpaceRunsOut) {
+TEST(FtlTest, WritesKeepSucceedingPastPhysicalSize) {
     Ftl ftl(4, 4, 0.5);   // 16 physical pages, 8 logical addresses
-    for (int i = 0; i < 16; i++) {
-        EXPECT_TRUE(ftl.write(i % 8, i)) << "write #" << i << " failed";
+    for (int i = 0; i < 200; i++) {   // far more writes than physical pages
+        ASSERT_TRUE(ftl.write(i % 8, i)) << "write #" << i << " failed";
     }
-    EXPECT_FALSE(ftl.write(0, 99));   // 17th write: no Free pages left
 }
 
-TEST(FtlTest, LatestValuesSurviveWhenFull) {
+TEST(FtlTest, LatestValuesSurviveGarbageCollection) {
     Ftl ftl(4, 4, 0.5);
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 200; i++) {
         ASSERT_TRUE(ftl.write(i % 8, i));
     }
-    // each address was last written with value (addr + 8)
+    // last write to address a was the largest i < 200 with i % 8 == a
     for (int addr = 0; addr < 8; addr++) {
-        EXPECT_EQ(ftl.read(addr).value_or(-999), addr + 8);
+        int expected = 192 + addr;
+        EXPECT_EQ(ftl.read(addr).value_or(-999), expected) << "address " << addr;
     }
 }
 
-TEST(FtlTest, FailedWriteKeepsOldValue) {
+TEST(FtlTest, RepeatedUpdatesToOneAddressNeverFail) {
     Ftl ftl(4, 4, 0.5);
-    for (int i = 0; i < 16; i++) {
-        ASSERT_TRUE(ftl.write(i % 8, i));
+    for (int i = 0; i < 500; i++) {
+        ASSERT_TRUE(ftl.write(0, i));
     }
-    ASSERT_FALSE(ftl.write(0, 99));
-    EXPECT_EQ(ftl.read(0).value_or(-999), 8);   // still the last successful value
+    EXPECT_EQ(ftl.read(0).value_or(-999), 499);
 }
 
-TEST(FtlTest, RepeatedUpdatesToOneAddressUseUpSpace) {
+TEST(FtlTest, ColdDataSurvivesWhileHotDataChurns) {
+    // Addresses 0-5 are written once (cold); 6-7 are updated constantly (hot).
+    // GC must move the cold pages without losing them.
     Ftl ftl(4, 4, 0.5);
-    for (int i = 0; i < 16; i++) {
-        ASSERT_TRUE(ftl.write(0, i));   // each update uses a new page
+    for (int addr = 0; addr < 6; addr++) {
+        ASSERT_TRUE(ftl.write(addr, 1000 + addr));
     }
-    EXPECT_FALSE(ftl.write(0, 16));
-    EXPECT_EQ(ftl.read(0).value_or(-999), 15);
+    for (int i = 0; i < 300; i++) {
+        ASSERT_TRUE(ftl.write(6 + (i % 2), i));
+    }
+    for (int addr = 0; addr < 6; addr++) {
+        EXPECT_EQ(ftl.read(addr).value_or(-999), 1000 + addr) << "cold address " << addr;
+    }
+    EXPECT_EQ(ftl.read(6).value_or(-999), 298);
+    EXPECT_EQ(ftl.read(7).value_or(-999), 299);
+}
+
+TEST(FtlTest, FullLogicalSpaceThenUpdatesStillWork) {
+    Ftl ftl(8, 4, 0.25);   // 24 logical addresses
+    for (int addr = 0; addr < 24; addr++) {
+        ASSERT_TRUE(ftl.write(addr, addr));      // fill every logical address
+    }
+    for (int i = 0; i < 1000; i++) {
+        ASSERT_TRUE(ftl.write(i % 24, 5000 + i));
+    }
+    for (int addr = 0; addr < 24; addr++) {
+        int last = 5000 + (999 - ((999 - addr) % 24));
+        EXPECT_EQ(ftl.read(addr).value_or(-999), last) << "address " << addr;
+    }
+}
+
+TEST(FtlTest, RandomStressMatchesReferenceModel) {
+    // Compare the FTL against a plain array that holds the "right answers".
+    Ftl ftl(16, 8, 0.25);
+    const int n = ftl.getLogicalAmount();
+    std::vector<int> expected(n, -999);           // -999 = never written
+
+    std::mt19937 rng(12345);                      // fixed seed: same run every time
+    std::uniform_int_distribution<int> pickAddr(0, n - 1);
+
+    for (int i = 0; i < 100000; i++) {
+        int addr = pickAddr(rng);
+        ASSERT_TRUE(ftl.write(addr, i)) << "write #" << i << " to " << addr;
+        expected[addr] = i;
+    }
+    for (int addr = 0; addr < n; addr++) {
+        if (expected[addr] == -999) {
+            EXPECT_FALSE(ftl.read(addr).has_value()) << "address " << addr;
+        } else {
+            EXPECT_EQ(ftl.read(addr).value_or(-999), expected[addr]) << "address " << addr;
+        }
+    }
+}
+
+TEST(FtlTest, RandomStressWithHotSpot) {
+    // 80% of writes go to the first 10% of addresses.
+    Ftl ftl(16, 8, 0.25);
+    const int n = ftl.getLogicalAmount();
+    const int hot = n / 10 > 0 ? n / 10 : 1;
+    std::vector<int> expected(n, -999);
+
+    std::mt19937 rng(777);
+    std::uniform_int_distribution<int> coin(0, 9);
+    std::uniform_int_distribution<int> hotAddr(0, hot - 1);
+    std::uniform_int_distribution<int> anyAddr(0, n - 1);
+
+    for (int i = 0; i < 100000; i++) {
+        int addr = (coin(rng) < 8) ? hotAddr(rng) : anyAddr(rng);
+        ASSERT_TRUE(ftl.write(addr, i)) << "write #" << i;
+        expected[addr] = i;
+    }
+    for (int addr = 0; addr < n; addr++) {
+        if (expected[addr] != -999) {
+            EXPECT_EQ(ftl.read(addr).value_or(-999), expected[addr]) << "address " << addr;
+        }
+    }
 }

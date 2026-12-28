@@ -41,6 +41,46 @@ std::optional<int> Ftl::takeFreeBlock(){
     return current;
 }
 
+bool Ftl::garbageCollect(){
+    std::optional<PhysicalAddress> add;
+
+    if(nextPage>=flash.getPagesPerBlock() && freeBlocks.size()<2){
+        std::optional<int> victim = pickVictim();
+        if(!victim){return false;}
+
+        for(int page = 0; page<flash.getPagesPerBlock();page++){
+            std::optional<int> newData= flash.read(*victim,page);
+            if(newData){
+                add=freePageHelper();
+                if(!add){return false;}
+                int logAdd=flash.getLogAdd(*victim,page);
+                if(!flash.write(add->block,add->page,*newData,logAdd)){
+                    return false;
+                }
+                mappingTable[logAdd]={add->block,add->page};
+            }
+        }
+        flash.erase(*victim);
+        freeBlocks.push_back(*victim); 
+    }
+    return true;
+}
+
+std::optional<int> Ftl::pickVictim(){
+    int victim=-1;
+    int mostInvalid=0;
+    for(int block= 0; block<flash.getBlockCount(); block++){
+        if(flash.getInvalidCount(block)>mostInvalid && block!=activeBlock){
+            victim=block;
+            mostInvalid= flash.getInvalidCount(block);
+        }
+    }
+
+    if (victim>=0){return victim;}
+
+    return std::nullopt;
+}
+
 std::optional<PhysicalAddress> Ftl::freePageHelper(){
     PhysicalAddress current= PhysicalAddress{activeBlock,nextPage};
 
@@ -62,13 +102,16 @@ std::optional<PhysicalAddress> Ftl::freePageHelper(){
 
 bool Ftl::write(int logicalAdd, int data){
     if (!valLogAdd(logicalAdd)){return false;}
+    std::optional<PhysicalAddress> add;
 
-    std::optional<PhysicalAddress> add= freePageHelper();
+    if(!garbageCollect()){throw std::logic_error("Garbage collection failed: no victim or no free space (internal bug)");}
+
+    add= freePageHelper();
     if(!add){return false;}
+
 
     if (!mappingTable[logicalAdd]){
         if(!flash.write(add->block,add->page,data,logicalAdd)){return false;}
-
         mappingTable[logicalAdd]= add;
     }
 

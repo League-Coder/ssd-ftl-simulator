@@ -28,6 +28,8 @@ class Ftl{
         std::deque<int> freeBlocks;
         bool valLogAdd(int logicalAdd) const;
         bool isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio) const;
+        std::optional<int> pickVictim();
         std::optional<PhysicalAddress> freePageHelper();
+        bool garbageCollect();
         std::optional<int> takeFreeBlock(); // For testing diffrent block acces patterns
 };
