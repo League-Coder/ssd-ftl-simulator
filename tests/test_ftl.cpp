@@ -222,3 +222,62 @@ TEST(FtlTest, RandomStressWithHotSpot) {
         }
     }
 }
+
+// ---------- Allocation policies (step 4) ----------
+
+// Runs 100,000 random writes and checks every address against a reference
+// array. Used by the policy tests below so each policy gets the same workout.
+static void runStress(StoragePolicy policy, unsigned seed, bool hotSpot) {
+    Ftl ftl(16, 8, 0.25, policy);
+    const int n = ftl.getLogicalAmount();
+    const int hot = n / 10 > 0 ? n / 10 : 1;
+    std::vector<int> expected(n, -999);
+
+    std::mt19937 rng(seed);
+    std::uniform_int_distribution<int> anyAddr(0, n - 1);
+    std::uniform_int_distribution<int> hotAddr(0, hot - 1);
+    std::uniform_int_distribution<int> coin(0, 9);
+
+    for (int i = 0; i < 100000; i++) {
+        int addr = (hotSpot && coin(rng) < 8) ? hotAddr(rng) : anyAddr(rng);
+        ASSERT_TRUE(ftl.write(addr, i)) << "write #" << i << " to " << addr;
+        expected[addr] = i;
+    }
+    for (int addr = 0; addr < n; addr++) {
+        if (expected[addr] == -999) {
+            EXPECT_FALSE(ftl.read(addr).has_value()) << "address " << addr;
+        } else {
+            EXPECT_EQ(ftl.read(addr).value_or(-999), expected[addr]) << "address " << addr;
+        }
+    }
+}
+
+TEST(FtlPolicyTest, ThreeArgumentConstructorStillWorks) {
+    Ftl ftl(8, 4, 0.25);   // should default to Queue
+    ASSERT_TRUE(ftl.write(0, 42));
+    EXPECT_EQ(ftl.read(0).value_or(-999), 42);
+}
+
+TEST(FtlPolicyTest, QueueSurvivesUniformStress)     { runStress(StoragePolicy::Queue,     1, false); }
+TEST(FtlPolicyTest, StackSurvivesUniformStress)     { runStress(StoragePolicy::Stack,     1, false); }
+TEST(FtlPolicyTest, LeastWornSurvivesUniformStress) { runStress(StoragePolicy::LeastWorn, 1, false); }
+
+TEST(FtlPolicyTest, QueueSurvivesHotSpotStress)     { runStress(StoragePolicy::Queue,     2, true); }
+TEST(FtlPolicyTest, StackSurvivesHotSpotStress)     { runStress(StoragePolicy::Stack,     2, true); }
+TEST(FtlPolicyTest, LeastWornSurvivesHotSpotStress) { runStress(StoragePolicy::LeastWorn, 2, true); }
+
+TEST(FtlPolicyTest, EachPolicyHandlesColdData) {
+    for (StoragePolicy p : {StoragePolicy::Queue, StoragePolicy::Stack, StoragePolicy::LeastWorn}) {
+        SCOPED_TRACE(static_cast<int>(p));   // shows which policy failed
+        Ftl ftl(4, 4, 0.5, p);
+        for (int addr = 0; addr < 6; addr++) {
+            ASSERT_TRUE(ftl.write(addr, 1000 + addr));
+        }
+        for (int i = 0; i < 300; i++) {
+            ASSERT_TRUE(ftl.write(6 + (i % 2), i));
+        }
+        for (int addr = 0; addr < 6; addr++) {
+            EXPECT_EQ(ftl.read(addr).value_or(-999), 1000 + addr);
+        }
+    }
+}

@@ -23,8 +23,8 @@ int Ftl::getLogicalAmount() const{
     return numLogical;
 }
 
-Ftl::Ftl(int numBlocks, int pagesInBlock, double overProvRatio)
-:flash(numBlocks, pagesInBlock), activeBlock(0), nextPage(0){
+Ftl::Ftl(int numBlocks, int pagesInBlock, double overProvRatio, StoragePolicy allocpolicy)
+:flash(numBlocks, pagesInBlock), activeBlock(0), nextPage(0), policy(allocpolicy){
     int totalSpace= numBlocks*pagesInBlock;
     numLogical= totalSpace - std::ceil(totalSpace*overProvRatio);
     if(isValidLogical(totalSpace,pagesInBlock,numLogical, overProvRatio)){
@@ -33,46 +33,65 @@ Ftl::Ftl(int numBlocks, int pagesInBlock, double overProvRatio)
         std::iota(freeBlocks.begin(),freeBlocks.end(),1);
     }
 }
+
 std::optional<int> Ftl::takeFreeBlock(){
     if(freeBlocks.empty()){return std::nullopt;}
-    
-    int current= freeBlocks.front();
-    freeBlocks.pop_front();
+    int current =-1;
+
+    switch(policy){
+        case StoragePolicy::Queue:
+            current= freeBlocks.front();
+            freeBlocks.pop_front();
+            break;
+        case StoragePolicy::Stack:
+            current= freeBlocks.back();
+            freeBlocks.pop_back();
+            break;
+        case StoragePolicy::LeastWorn:{
+            auto it= std::min_element(freeBlocks.begin(),freeBlocks.end(),
+            [this](const int a , const int b){
+                return flash.getEraseCount(a) <flash.getEraseCount(b);
+            });
+            current=*it;
+            freeBlocks.erase(it);
+            break;
+        }
+    }
     return current;
 }
 
 bool Ftl::garbageCollect(){
     std::optional<PhysicalAddress> add;
 
-    if(nextPage>=flash.getPagesPerBlock() && freeBlocks.size()<2){
-        std::optional<int> victim = pickVictim();
-        if(!victim){return false;}
+    std::optional<int> victim = pickVictim();
+    if(!victim){return false;}
 
-        for(int page = 0; page<flash.getPagesPerBlock();page++){
-            std::optional<int> newData= flash.read(*victim,page);
-            if(newData){
-                add=freePageHelper();
-                if(!add){return false;}
-                int logAdd=flash.getLogAdd(*victim,page);
-                if(!flash.write(add->block,add->page,*newData,logAdd)){
-                    return false;
-                }
-                mappingTable[logAdd]={add->block,add->page};
+    for(int page = 0; page<flash.getPagesPerBlock();page++){
+        std::optional<int> newData= flash.read(*victim,page);
+        if(newData){
+            add=freePageHelper();
+            if(!add){return false;}
+            int logAdd=flash.getLogAdd(*victim,page);
+            if(!flash.write(add->block,add->page,*newData,logAdd)){
+                return false;
             }
+            mappingTable[logAdd]={add->block,add->page};
         }
-        flash.erase(*victim);
-        freeBlocks.push_back(*victim); 
     }
+    flash.erase(*victim);
+    freeBlocks.push_back(*victim); 
+
     return true;
 }
 
-std::optional<int> Ftl::pickVictim(){
+std::optional<int> Ftl::pickVictim() const{
     int victim=-1;
     int mostInvalid=0;
     for(int block= 0; block<flash.getBlockCount(); block++){
-        if(flash.getInvalidCount(block)>mostInvalid && block!=activeBlock){
+        int invalidCount=flash.getInvalidCount(block);
+        if(invalidCount>mostInvalid && block!=activeBlock){
             victim=block;
-            mostInvalid= flash.getInvalidCount(block);
+            mostInvalid= invalidCount;
         }
     }
 
@@ -104,7 +123,11 @@ bool Ftl::write(int logicalAdd, int data){
     if (!valLogAdd(logicalAdd)){return false;}
     std::optional<PhysicalAddress> add;
 
-    if(!garbageCollect()){throw std::logic_error("Garbage collection failed: no victim or no free space (internal bug)");}
+    if(nextPage>=flash.getPagesPerBlock() && freeBlocks.size()<2){
+        if(!garbageCollect()){
+            throw std::logic_error("Garbage collection failed: no victim or no free space (internal bug)");
+        }
+    }
 
     add= freePageHelper();
     if(!add){return false;}

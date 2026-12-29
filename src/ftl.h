@@ -11,24 +11,28 @@ struct PhysicalAddress{
     int page= -1;
 };
 
+// Diffrent storage methods
+enum class StoragePolicy{Queue, Stack, LeastWorn };
+
 class Ftl{
     public:
-        Ftl(int numBlocks, int pagesInBlock, double overProvRatio); // Simualte real flash with extar space
+        Ftl(int numBlocks, int pagesInBlock, double overProvRatio, StoragePolicy policy = StoragePolicy::Queue); // Simualte real flash with extar space
         bool write(int logicalAdd, int data);
         std::optional<int> read(int logicalAdd) const;
         int getLogicalAmount() const;
 
         
     private:
+        FlashMemory flash;
         int numLogical;
         int activeBlock;
         int nextPage;
-        FlashMemory flash;
+        StoragePolicy policy;
         std::vector<std::optional<PhysicalAddress>> mappingTable;
         std::deque<int> freeBlocks;
         bool valLogAdd(int logicalAdd) const;
         bool isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio) const;
-        std::optional<int> pickVictim();
+        std::optional<int> pickVictim() const;
         std::optional<PhysicalAddress> freePageHelper();
         bool garbageCollect();
         std::optional<int> takeFreeBlock(); // For testing diffrent block acces patterns
