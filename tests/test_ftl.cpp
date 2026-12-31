@@ -281,3 +281,79 @@ TEST(FtlPolicyTest, EachPolicyHandlesColdData) {
         }
     }
 }
+
+
+// Helper: run a uniform random workload and return (max erase - min erase).
+static int wearSpread(StoragePolicy policy, int threshold) {
+    const int blocks = 32;
+    Ftl ftl(blocks, 16, 0.25, policy, threshold);   // 8 spare blocks
+    const int n = ftl.getLogicalAmount();
+    std::mt19937 rng(1);
+    std::uniform_int_distribution<int> anyAddr(0, n - 1);
+    for (int i = 0; i < 300000; i++) {
+        if (!ftl.write(anyAddr(rng), i)) return -1;   // -1 = a write failed
+    }
+    int most = 0, least = 1 << 30;
+    for (int b = 0; b < blocks; b++) {
+        most = std::max(most, ftl.getEraseCount(b));
+        least = std::min(least, ftl.getEraseCount(b));
+    }
+    return most - least;
+}
+
+TEST(FtlThresholdTest, RejectsThresholdBelowTwo) {
+    EXPECT_THROW({ Ftl ftl(8, 4, 0.25, StoragePolicy::Queue, 1); }, std::invalid_argument);
+    EXPECT_THROW({ Ftl ftl(8, 4, 0.25, StoragePolicy::Queue, 0); }, std::invalid_argument);
+    EXPECT_THROW({ Ftl ftl(8, 4, 0.25, StoragePolicy::Queue, -3); }, std::invalid_argument);
+}
+
+TEST(FtlThresholdTest, RejectsThresholdLargerThanSpareSpace) {
+    // 8 x 4 at 0.25 -> 8 spare pages = 2 spare blocks, so threshold 3 is impossible
+    EXPECT_THROW({ Ftl ftl(8, 4, 0.25, StoragePolicy::Queue, 3); }, std::invalid_argument);
+}
+
+TEST(FtlThresholdTest, AcceptsThresholdEqualToSpareBlocks) {
+    // 32 x 16 at 0.25 -> 128 spare pages = 8 spare blocks
+    Ftl ftl(32, 16, 0.25, StoragePolicy::Queue, 8);
+    ASSERT_TRUE(ftl.write(0, 1));
+    EXPECT_EQ(ftl.read(0).value_or(-999), 1);
+}
+
+TEST(FtlThresholdTest, HigherThresholdStillCorrectForEveryPolicy) {
+    for (StoragePolicy p : {StoragePolicy::Queue, StoragePolicy::Stack, StoragePolicy::LeastWorn}) {
+        SCOPED_TRACE(static_cast<int>(p));
+        Ftl ftl(32, 16, 0.25, p, 6);
+        const int n = ftl.getLogicalAmount();
+        std::vector<int> expected(n, -999);
+        std::mt19937 rng(99);
+        std::uniform_int_distribution<int> anyAddr(0, n - 1);
+        for (int i = 0; i < 100000; i++) {
+            int addr = anyAddr(rng);
+            ASSERT_TRUE(ftl.write(addr, i)) << "write #" << i;
+            expected[addr] = i;
+        }
+        for (int addr = 0; addr < n; addr++) {
+            if (expected[addr] != -999) {
+                EXPECT_EQ(ftl.read(addr).value_or(-999), expected[addr]) << "address " << addr;
+            }
+        }
+    }
+}
+
+TEST(FtlThresholdTest, LeastWornEvensOutWearWhenBlocksAreFree) {
+    // With threshold 4, the free list has real choices, so policy matters.
+    int leastWorn = wearSpread(StoragePolicy::LeastWorn, 4);
+    int stack     = wearSpread(StoragePolicy::Stack, 4);
+    int queue     = wearSpread(StoragePolicy::Queue, 4);
+    ASSERT_GE(leastWorn, 0) << "a write failed";
+    EXPECT_LT(leastWorn, stack);
+    EXPECT_LT(leastWorn, queue);
+}
+
+TEST(FtlThresholdTest, LeastWornImprovesAsThresholdRises) {
+    int atTwo = wearSpread(StoragePolicy::LeastWorn, 2);
+    int atSix = wearSpread(StoragePolicy::LeastWorn, 6);
+    ASSERT_GE(atTwo, 0);
+    ASSERT_GE(atSix, 0);
+    EXPECT_LT(atSix, atTwo);
+}

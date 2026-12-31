@@ -10,12 +10,21 @@ bool Ftl::valLogAdd(int logicalAdd) const{
     return true;
 }
 
-bool Ftl::isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio) const{
+int Ftl::getEraseCount(int blockNum) const{
+    return flash.getEraseCount(blockNum);
+}
+
+bool Ftl::isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio, int gcThreshold) const{
     if(ratio<=0 || ratio >=1){throw std::invalid_argument("Ratio must be in range (0-1) non-inclusive");}
 
-    if ((totalSpace-numOfLogical)/pagesInBlock <2){
-       throw std::invalid_argument("For a page and block size of that value, ratio must at least be: "+ std::to_string(2.0/(totalSpace/pagesInBlock)));
+    if ((totalSpace-numOfLogical)/pagesInBlock < gcThreshold){
+       throw std::invalid_argument("For a page and block size of that value, ratio must at least be: "+ std::to_string(gcThreshold));
     }
+
+    if(gcThreshold<2){
+        throw std::invalid_argument("Threshold must be greater than 2");
+    }
+
     return true;
 }
 
@@ -23,11 +32,11 @@ int Ftl::getLogicalAmount() const{
     return numLogical;
 }
 
-Ftl::Ftl(int numBlocks, int pagesInBlock, double overProvRatio, StoragePolicy allocpolicy)
-:flash(numBlocks, pagesInBlock), activeBlock(0), nextPage(0), policy(allocpolicy){
+Ftl::Ftl(int numBlocks, int pagesInBlock, double overProvRatio, StoragePolicy allocpolicy, int sThreshold)
+:flash(numBlocks, pagesInBlock), activeBlock(0), nextPage(0), policy(allocpolicy), gcThreshold(sThreshold){
     int totalSpace= numBlocks*pagesInBlock;
     numLogical= totalSpace - std::ceil(totalSpace*overProvRatio);
-    if(isValidLogical(totalSpace,pagesInBlock,numLogical, overProvRatio)){
+    if(isValidLogical(totalSpace,pagesInBlock,numLogical, overProvRatio, gcThreshold)){
         mappingTable.resize(numLogical);
         freeBlocks.resize(numBlocks-1);
         std::iota(freeBlocks.begin(),freeBlocks.end(),1);
@@ -123,7 +132,7 @@ bool Ftl::write(int logicalAdd, int data){
     if (!valLogAdd(logicalAdd)){return false;}
     std::optional<PhysicalAddress> add;
 
-    if(nextPage>=flash.getPagesPerBlock() && freeBlocks.size()<2){
+    if(nextPage>=flash.getPagesPerBlock() && freeBlocks.size()< gcThreshold){
         if(!garbageCollect()){
             throw std::logic_error("Garbage collection failed: no victim or no free space (internal bug)");
         }

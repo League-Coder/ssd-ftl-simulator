@@ -16,10 +16,13 @@ enum class StoragePolicy{Queue, Stack, LeastWorn };
 
 class Ftl{
     public:
-        Ftl(int numBlocks, int pagesInBlock, double overProvRatio, StoragePolicy policy = StoragePolicy::Queue); // Simualte real flash with extar space
+        Ftl(int numBlocks, int pagesInBlock, double overProvRatio,
+             StoragePolicy policy = StoragePolicy::Queue, int sthreshold = 2); // Simualte real flash with extra space
         bool write(int logicalAdd, int data);
         std::optional<int> read(int logicalAdd) const;
         int getLogicalAmount() const;
+        int getEraseCount(int blockNum) const;
+
 
         
     private:
@@ -28,10 +31,11 @@ class Ftl{
         int activeBlock;
         int nextPage;
         StoragePolicy policy;
+        int gcThreshold;
         std::vector<std::optional<PhysicalAddress>> mappingTable;
         std::deque<int> freeBlocks;
         bool valLogAdd(int logicalAdd) const;
-        bool isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio) const;
+        bool isValidLogical(int totalSpace, int pagesInBlock, int numOfLogical, double ratio, int threshold) const;
         std::optional<int> pickVictim() const;
         std::optional<PhysicalAddress> freePageHelper();
         bool garbageCollect();
